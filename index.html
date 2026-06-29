@@ -1,0 +1,275 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#0f1115"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="Training"/>
+  <link rel="manifest" href="manifest.json"/>
+  <link rel="apple-touch-icon" href="icon.svg"/>
+  <title>Training Tracker</title>
+  <style>
+    :root {
+      --bg:#0f1115; --card:#1a1d24; --card2:#242936; --text:#f4f4f5;
+      --muted:#a1a1aa; --accent:#7dd3fc; --danger:#fb7185; --ok:#86efac; --border:#333849;
+    }
+    * { box-sizing:border-box; }
+    body {
+      margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+      background:var(--bg); color:var(--text);
+      padding: max(16px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+    }
+    .container { max-width:960px; margin:auto; }
+    h1,h2,h3 { margin: 8px 0; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:18px; padding:16px; margin:14px 0; }
+    select,input,button,textarea {
+      width:100%; padding:12px; margin:6px 0; border-radius:12px; border:1px solid var(--border);
+      background:#11141b; color:var(--text); font-size:16px;
+    }
+    button { background:var(--accent); color:#061018; font-weight:800; cursor:pointer; border:0; }
+    button.secondary { background:var(--card2); color:var(--text); border:1px solid var(--border); }
+    button.danger { background:var(--danger); color:#22050a; }
+    .exercise { background:var(--card2); border-radius:16px; padding:14px; margin:12px 0; border:1px solid var(--border); }
+    .grid { display:grid; grid-template-columns:1fr; gap:10px; }
+    @media(min-width:760px){ .grid-3{ grid-template-columns:1fr 1fr 1fr; } }
+    .hint,.small { color:var(--muted); font-size:14px; line-height:1.45; }
+    .last { color:var(--ok); font-size:14px; margin:4px 0 8px; }
+    .calendar { display:grid; grid-template-columns:repeat(7,1fr); gap:6px; margin-top:10px; }
+    .day { min-height:56px; background:var(--card2); border:1px solid var(--border); border-radius:12px; padding:6px; cursor:pointer; font-size:13px; }
+    .day.has { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
+    .day.empty { opacity:.25; cursor:default; }
+    .badge { display:inline-block; margin-top:4px; padding:2px 6px; border-radius:99px; background:var(--accent); color:#061018; font-size:11px; font-weight:800; }
+    table { width:100%; border-collapse:collapse; margin-top:8px; font-size:14px; }
+    td,th { border-bottom:1px solid var(--border); padding:8px; text-align:left; vertical-align:top; }
+    th { color:var(--muted); font-weight:600; }
+    .topbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between; }
+    .topbar button { width:auto; min-width:105px; }
+    .status { padding:10px 12px; border-radius:12px; background:var(--card2); color:var(--muted); }
+    .pill { display:inline-block; padding:4px 8px; border-radius:999px; background:var(--card2); color:var(--muted); font-size:13px; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h1>Training Tracker</h1>
+  <p class="status" id="status">Offline-App bereit. Deine Daten werden auf diesem iPhone gespeichert.</p>
+
+  <div class="card">
+    <h2>Welches Training machst du heute?</h2>
+    <select id="trainingSelect" onchange="renderWorkout()">
+      <option value="">Bitte auswählen</option>
+      <option value="1A">1A – Gym Pull / Lat / Front Lever</option>
+      <option value="1B">1B – Park Pull / Lat / Front Lever</option>
+      <option value="2">2 – Calisthenics Park Skill</option>
+      <option value="3">3 – Gym Push / Oberkörper</option>
+    </select>
+    <div id="workout"></div>
+  </div>
+
+  <div class="card">
+    <div class="topbar">
+      <h2>Kalender</h2>
+      <div>
+        <button class="secondary" onclick="changeMonth(-1)">←</button>
+        <button class="secondary" onclick="changeMonth(1)">→</button>
+      </div>
+    </div>
+    <h3 id="monthTitle"></h3>
+    <div class="calendar" id="calendar"></div>
+    <div id="dayDetails"></div>
+  </div>
+
+  <div class="card">
+    <h2>Backup</h2>
+    <p class="hint">Exportiere regelmäßig ein Backup, falls du dein iPhone wechselst oder Safari-Daten löschst.</p>
+    <button class="secondary" onclick="exportData()">Daten exportieren</button>
+    <input type="file" id="importFile" accept="application/json" onchange="importData(event)">
+  </div>
+
+  <div class="card">
+    <h2>Auf iPhone installieren</h2>
+    <p class="hint">In Safari öffnen → Teilen-Symbol → <b>Zum Home-Bildschirm</b> → Hinzufügen.</p>
+  </div>
+</div>
+
+<script>
+const workouts = {
+  "1A": { title:"1A – Gym Pull / Lat / Front Lever", exercises:[
+    {name:"Klimmzüge", target:"5×4–6", fields:["reps"]},
+    {name:"Langhantelrudern", target:"4×6–8", fields:["kg","reps"]},
+    {name:"Front Lever Tuck Hold", target:"4×10–15 s", fields:["sec"]},
+    {name:"Einarmiges Kurzhantelrudern", target:"3×10 / Seite", fields:["kg","reps"]},
+    {name:"Schrägbank Kurzhanteldrücken", target:"3×8–10", fields:["kg","reps"]},
+    {name:"Hanging Leg Raises", target:"3×10–12", fields:["reps"]}
+  ]},
+  "1B": { title:"1B – Park Pull / Lat / Front Lever", exercises:[
+    {name:"Klimmzüge", target:"5×4–6", fields:["reps"]},
+    {name:"TRX Rows schwer", target:"4×8–10", fields:["reps"]},
+    {name:"Front Lever Tuck Hold", target:"4×10–15 s", fields:["sec"]},
+    {name:"Archer Rows TRX", target:"3×8 / Seite", fields:["reps"]},
+    {name:"Tiefe Liegestütze", target:"3×10–15", fields:["reps"]},
+    {name:"Hanging Leg Raises", target:"3×10–12", fields:["reps"]}
+  ]},
+  "2": { title:"2 – Calisthenics Park Skill", exercises:[
+    {name:"EMOM Klimmzüge", target:"10 Min, 2–3 Wdh/Min", fields:["reps"]},
+    {name:"Explosive Pull-Ups", target:"5×3", fields:["reps"]},
+    {name:"Front Lever Tuck Hold", target:"5×10–15 s", fields:["sec"]},
+    {name:"TRX Rows", target:"3×12–15", fields:["reps"]},
+    {name:"TRX Push-Ups", target:"3×12–15", fields:["reps"]},
+    {name:"Hollow Hold", target:"3×40–50 s", fields:["sec"]},
+    {name:"Hanging Knee Raises", target:"3×10", fields:["reps"]}
+  ]},
+  "3": { title:"3 – Gym Push / Oberkörper", exercises:[
+    {name:"Bankdrücken", target:"5×5", fields:["kg","reps"]},
+    {name:"Dips", target:"4×6–10", fields:["reps"]},
+    {name:"Kurzhantelrudern", target:"3×8–10", fields:["kg","reps"]},
+    {name:"Schrägbank Kurzhanteldrücken", target:"3×8–10", fields:["kg","reps"]},
+    {name:"Face Pulls", target:"3×15", fields:["kg","reps"]},
+    {name:"Core / Ab Wheel", target:"3×8–12", fields:["reps"]}
+  ]}
+};
+
+let currentDate = new Date();
+
+function getSessions(){ return JSON.parse(localStorage.getItem("trainingSessions") || "[]"); }
+function setSessions(s){ localStorage.setItem("trainingSessions", JSON.stringify(s)); }
+
+function formatSets(sets) {
+  return sets.filter(s => s.kg || s.reps || s.sec).map((s,i) => {
+    let p=[]; if(s.kg)p.push(`${s.kg} kg`); if(s.reps)p.push(`${s.reps} Wdh`); if(s.sec)p.push(`${s.sec} s`);
+    return `S${i+1}: ${p.join(" / ")}`;
+  }).join(" | ");
+}
+
+function getLastExerciseData(exerciseName) {
+  const sessions = getSessions().slice().sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
+  for (const session of sessions) {
+    const ex = session.exercises.find(e => e.name === exerciseName);
+    if (ex) return { date: session.date, sets: ex.sets };
+  }
+  return null;
+}
+
+function renderWorkout() {
+  const key = document.getElementById("trainingSelect").value;
+  const el = document.getElementById("workout");
+  if (!key) { el.innerHTML = ""; return; }
+  const workout = workouts[key];
+  let html = `<div class="card"><h2>${workout.title}</h2>
+    <label>Datum</label><input type="date" id="sessionDate" value="${new Date().toISOString().slice(0,10)}">`;
+
+  workout.exercises.forEach((ex, exIndex) => {
+    const last = getLastExerciseData(ex.name);
+    html += `<div class="exercise"><h3>${ex.name}</h3><p class="small">Ziel: ${ex.target}</p>`;
+    html += last ? `<p class="last">Letztes Mal (${new Date(last.date).toLocaleDateString("de-DE")}): ${formatSets(last.sets) || "Keine Werte"}</p>` : `<p class="hint">Noch kein vorheriger Eintrag.</p>`;
+    html += `<div class="grid grid-3">`;
+    for (let set=0; set<5; set++) {
+      html += `<div><span class="pill">Satz ${set+1}</span>`;
+      if (ex.fields.includes("kg")) html += `<input type="number" step="0.5" placeholder="kg" id="ex_${exIndex}_set_${set}_kg">`;
+      if (ex.fields.includes("reps")) html += `<input type="number" placeholder="Wdh" id="ex_${exIndex}_set_${set}_reps">`;
+      if (ex.fields.includes("sec")) html += `<input type="number" placeholder="Sekunden" id="ex_${exIndex}_set_${set}_sec">`;
+      html += `</div>`;
+    }
+    html += `</div></div>`;
+  });
+  html += `<textarea id="notes" placeholder="Notizen: Gefühl, Schulter, Fortschritt..."></textarea><button onclick="saveSession('${key}')">Training speichern</button></div>`;
+  el.innerHTML = html;
+}
+
+function saveSession(key) {
+  const workout = workouts[key];
+  const date = document.getElementById("sessionDate").value || new Date().toISOString().slice(0,10);
+  const session = {
+    id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+    workoutKey:key, workoutTitle:workout.title, date,
+    createdAt:new Date().toISOString(),
+    notes:document.getElementById("notes").value,
+    exercises: workout.exercises.map((ex, exIndex) => {
+      const sets=[];
+      for(let set=0; set<5; set++){
+        sets.push({
+          kg:document.getElementById(`ex_${exIndex}_set_${set}_kg`)?.value || "",
+          reps:document.getElementById(`ex_${exIndex}_set_${set}_reps`)?.value || "",
+          sec:document.getElementById(`ex_${exIndex}_set_${set}_sec`)?.value || ""
+        });
+      }
+      return {name:ex.name,target:ex.target,sets};
+    })
+  };
+  const sessions = getSessions(); sessions.push(session); setSessions(sessions);
+  document.getElementById("status").textContent = "Training gespeichert.";
+  renderCalendar(); renderWorkout();
+}
+
+function deleteSession(id) {
+  if(!confirm("Diese Einheit wirklich löschen?")) return;
+  setSessions(getSessions().filter(s => s.id !== id));
+  renderCalendar(); document.getElementById("dayDetails").innerHTML = ""; renderWorkout();
+}
+
+function renderCalendar() {
+  const cal=document.getElementById("calendar"), title=document.getElementById("monthTitle");
+  cal.innerHTML="";
+  const y=currentDate.getFullYear(), m=currentDate.getMonth();
+  title.textContent=currentDate.toLocaleDateString("de-DE",{month:"long",year:"numeric"});
+  const sessions=getSessions(), first=new Date(y,m,1), last=new Date(y,m+1,0), offset=(first.getDay()+6)%7;
+  ["Mo","Di","Mi","Do","Fr","Sa","So"].forEach(d=>{const h=document.createElement("div");h.className="small";h.textContent=d;cal.appendChild(h);});
+  for(let i=0;i<offset;i++){const e=document.createElement("div");e.className="day empty";cal.appendChild(e);}
+  for(let day=1;day<=last.getDate();day++){
+    const ds=`${y}-${String(m+1).padStart(2,"0")}-${String(day).padStart(2,"0")}`;
+    const daySessions=sessions.filter(s=>s.date===ds);
+    const div=document.createElement("div"); div.className="day"+(daySessions.length?" has":"");
+    div.innerHTML=`<b>${day}</b>${daySessions.length?`<br><span class="badge">${daySessions.length}</span>`:""}`;
+    div.onclick=()=>showDay(ds); cal.appendChild(div);
+  }
+}
+
+function showDay(dateStr){
+  const sessions=getSessions().filter(s=>s.date===dateStr), el=document.getElementById("dayDetails");
+  if(!sessions.length){ el.innerHTML=`<div class="card"><p>Keine Trainings.</p></div>`; return; }
+  let html=`<div class="card"><h3>${new Date(dateStr).toLocaleDateString("de-DE")}</h3>`;
+  sessions.forEach(session=>{
+    html += `<div class="exercise"><h3>${session.workoutTitle}</h3><p class="small">${session.notes || ""}</p><table><thead><tr><th>Übung</th><th>Werte</th></tr></thead><tbody>`;
+    session.exercises.forEach(ex=> html += `<tr><td>${ex.name}</td><td>${formatSets(ex.sets)}</td></tr>`);
+    html += `</tbody></table><button class="danger" onclick="deleteSession('${session.id}')">Einheit löschen</button></div>`;
+  });
+  html += `</div>`; el.innerHTML=html;
+}
+
+function changeMonth(delta){ currentDate.setMonth(currentDate.getMonth()+delta); renderCalendar(); }
+
+function exportData(){
+  const data = JSON.stringify(getSessions(), null, 2);
+  const blob = new Blob([data], {type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "training-backup.json";
+  a.click();
+}
+
+function importData(event){
+  const file = event.target.files[0]; if(!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const imported = JSON.parse(reader.result);
+      if(!Array.isArray(imported)) throw new Error("Ungültig");
+      const map = new Map();
+      [...getSessions(), ...imported].forEach(s => map.set(s.id || String(Math.random()), s));
+      setSessions([...map.values()]);
+      renderCalendar(); renderWorkout();
+      document.getElementById("status").textContent = "Backup importiert.";
+    } catch(e) { alert("Backup konnte nicht importiert werden."); }
+  };
+  reader.readAsText(file);
+}
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("service-worker.js");
+}
+renderCalendar();
+</script>
+</body>
+</html>
